@@ -1,0 +1,134 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Honza Cerny <honza@kreativnilaborator.cz>
+Date: Sat, 20 Jun 2026 00:00:00 +0200
+Subject: [PATCH] fix(input): register key press/release that occur within a
+ single frame
+
+The keyboard handler detected press/release edges purely by diffing the
+current `held` set against `prevHeld` (the snapshot from the previous
+frame). A key that was pressed AND released inside the same frame never
+appeared in either set, so the tap was silently dropped -- noticeable on
+high-FPS machines and fast input.
+
+Add two per-frame sets, `pressedThisFrame` / `releasedThisFrame`, that are
+written the instant a DOM keydown/keyup arrives and cleared in endFrame().
+The edge checks now consult these sets first, falling back to the original
+held/prevHeld comparison. The same treatment is applied to the multi-key
+button variants (isButtonPressed / isButtonReleased).
+
+Additive and backward compatible: no public API or type changes, existing
+held/repeat/focus-loss behaviour is preserved.
+---
+diff --git a/src/input/KeyboardInput.ts b/src/input/KeyboardInput.ts
+index 2cb315d..0f50693 100644
+--- a/src/input/KeyboardInput.ts
++++ b/src/input/KeyboardInput.ts
+@@ -30,6 +30,12 @@ export class KeyboardInput {
+     /** Snapshot of `held` at the last {@link endFrame} (previous frame). */
+     private readonly prevHeld: Set<string> = new Set();
+ 
++    /** Keys pressed during the current frame interval. */
++    private readonly pressedThisFrame: Set<string> = new Set();
++
++    /** Keys released during the current frame interval. */
++    private readonly releasedThisFrame: Set<string> = new Set();
++
+     /** Tick index when each code first went down (for repeat). */
+     private readonly firstPressTick: Map<string, number> = new Map();
+ 
+@@ -114,6 +120,8 @@ export class KeyboardInput {
+             this.prevHeld.add(code);
+         }
+ 
++        this.pressedThisFrame.clear();
++        this.releasedThisFrame.clear();
+         this.inputBuffer = '';
+     }
+ 
+@@ -136,7 +144,7 @@ export class KeyboardInput {
+      * @returns `true` on the initial press edge or on repeat ticks when configured.
+      */
+     public isKeyPressed(code: string, repeatRate: number | undefined, currentTick: number): boolean {
+-        const edge = this.held.has(code) && !this.prevHeld.has(code);
++        const edge = this.pressedThisFrame.has(code) || (this.held.has(code) && !this.prevHeld.has(code));
+ 
+         if (repeatRate === undefined || repeatRate <= 0) {
+             return edge;
+@@ -168,7 +176,7 @@ export class KeyboardInput {
+      * @returns `true` on the frame the key transitions from down to up.
+      */
+     public isKeyReleased(code: string): boolean {
+-        return !this.held.has(code) && this.prevHeld.has(code);
++        return this.releasedThisFrame.has(code) || (!this.held.has(code) && this.prevHeld.has(code));
+     }
+ 
+     /**
+@@ -213,18 +221,21 @@ export class KeyboardInput {
+             return false;
+         }
+ 
++        const pressed = codes.some((c) => this.pressedThisFrame.has(c));
+         const down = this.isButtonDown(codes);
+         const prevDown = codes.some((c) => this.prevHeld.has(c));
+ 
+-        if (!down) {
+-            return false;
++        const edge = pressed || (down && !prevDown);
++
++        if (repeatRate === undefined || repeatRate <= 0) {
++            return edge;
+         }
+ 
+-        if (!prevDown) {
++        if (edge) {
+             return true;
+         }
+ 
+-        if (repeatRate === undefined || repeatRate <= 0) {
++        if (!down) {
+             return false;
+         }
+ 
+@@ -250,11 +261,11 @@ export class KeyboardInput {
+             return false;
+         }
+ 
+-        if (this.isButtonDown(codes)) {
+-            return false;
+-        }
++        const released = codes.some((c) => this.releasedThisFrame.has(c));
++        const down = this.isButtonDown(codes);
++        const prevDown = codes.some((c) => this.prevHeld.has(c));
+ 
+-        return codes.some((c) => this.prevHeld.has(c));
++        return released || (!down && prevDown);
+     }
+ 
+     // #region Private
+@@ -287,6 +298,8 @@ export class KeyboardInput {
+     private clearAllState(): void {
+         this.held.clear();
+         this.prevHeld.clear();
++        this.pressedThisFrame.clear();
++        this.releasedThisFrame.clear();
+         this.firstPressTick.clear();
+         this.inputBuffer = '';
+     }
+@@ -304,6 +317,7 @@ export class KeyboardInput {
+         }
+ 
+         this.held.add(code);
++        this.pressedThisFrame.add(code);
+ 
+         const tick = this.getTicks?.() ?? 0;
+ 
+@@ -326,6 +340,7 @@ export class KeyboardInput {
+         const code = event.code;
+ 
+         this.held.delete(code);
++        this.releasedThisFrame.add(code);
+         this.firstPressTick.delete(code);
+     }
+ 
+-- 
+2.39.0

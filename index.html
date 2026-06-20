@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Keyboard Test — Blit-Tech</title>
+    <style>
+      html, body {
+        margin: 0;
+        height: 100%;
+        background: #0a0c12;
+        color: #e6ebf5;
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+      }
+      #canvas-container {
+        flex: 1;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        position: relative;
+        padding-bottom: 60px; /* Space for toolbar */
+      }
+      canvas {
+        image-rendering: pixelated;
+        outline: none;
+        box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+        border-radius: 4px;
+        transition: width 0.2s ease, height 0.2s ease;
+      }
+
+      /* Scale classes driven by #canvas-container[data-scale] attributes */
+      #canvas-container[data-scale="1"] canvas {
+        width: 320px !important;
+        height: 240px !important;
+        max-width: none !important;
+        max-height: none !important;
+      }
+      #canvas-container[data-scale="2"] canvas {
+        width: 640px !important;
+        height: 480px !important;
+        max-width: none !important;
+        max-height: none !important;
+      }
+      #canvas-container[data-scale="3"] canvas {
+        width: 960px !important;
+        height: 720px !important;
+        max-width: none !important;
+        max-height: none !important;
+      }
+      #canvas-container[data-scale="fit"] canvas {
+        width: auto !important;
+        height: auto !important;
+        max-width: calc(100vw - 40px) !important;
+        max-height: calc(100vh - 100px) !important;
+        object-fit: contain !important;
+      }
+
+      /* Floating Toolbar */
+      #toolbar {
+        position: absolute;
+        bottom: 20px;
+        left: 50%;
+        transform: translateX(-50%);
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        background: rgba(24, 28, 38, 0.75);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        padding: 6px 12px;
+        border-radius: 30px;
+        border: 1px rgba(255, 255, 255, 0.08) solid;
+        box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+        z-index: 10;
+      }
+      .toolbar-label {
+        font-size: 11px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        color: #8c96aa;
+        margin-right: 4px;
+        user-select: none;
+      }
+      #toolbar button {
+        background: transparent;
+        border: none;
+        color: #8c96aa;
+        padding: 6px 12px;
+        font-size: 12px;
+        font-weight: 500;
+        border-radius: 20px;
+        cursor: pointer;
+        transition: all 0.15s ease;
+        outline: none;
+      }
+      #toolbar button:hover {
+        color: #e6ebf5;
+        background: rgba(255, 255, 255, 0.05);
+      }
+      #toolbar button.active {
+        color: #0a0c12;
+        background: #f5b450; /* Amber accent */
+        font-weight: 600;
+      }
+
+      /* Article link (top-right) */
+      #article-link {
+        position: fixed;
+        top: 16px;
+        right: 16px;
+        z-index: 20;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        text-decoration: none;
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: 0.02em;
+        color: #cdd5e6;
+        background: rgba(24, 28, 38, 0.75);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        padding: 8px 14px;
+        border-radius: 20px;
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+        transition: all 0.15s ease;
+      }
+      #article-link:hover {
+        color: #fff;
+        border-color: rgba(245, 180, 80, 0.5);
+      }
+      #article-link .dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: #4bd278; /* green = "fixed" */
+        box-shadow: 0 0 8px rgba(75, 210, 120, 0.8);
+      }
+    </style>
+  </head>
+  <body>
+    <a id="article-link" href="blit-tech-engine-update.html" title="Read how the keyboard input fix works">
+      <span class="dot"></span>
+      How the engine fix works →
+    </a>
+
+    <div id="canvas-container">
+      <canvas id="blit-tech-canvas"></canvas>
+
+      <div id="toolbar">
+        <span class="toolbar-label">Scale:</span>
+        <button data-scale="1" onclick="setScale(1)">1x</button>
+        <button data-scale="2" onclick="setScale(2)">2x</button>
+        <button data-scale="3" onclick="setScale(3)">3x</button>
+        <button data-scale="fit" onclick="setScale('fit')">Fit</button>
+      </div>
+    </div>
+
+    <script>
+      function setScale(scale) {
+        const container = document.getElementById('canvas-container');
+        if (!container) return;
+
+        // Set attribute on container to trigger the CSS rules
+        container.setAttribute('data-scale', scale);
+
+        // Update active class on buttons
+        const buttons = document.querySelectorAll('#toolbar button');
+        buttons.forEach(btn => btn.classList.remove('active'));
+
+        const activeBtn = Array.from(buttons).find(btn => btn.getAttribute('data-scale') == scale);
+        if (activeBtn) activeBtn.classList.add('active');
+      }
+
+      // Initialize default scale
+      window.addEventListener('DOMContentLoaded', () => {
+        // Wait a bit for the engine to initialize the canvas size
+        setTimeout(() => {
+          setScale(2); // Start at 2x scale
+        }, 100);
+      });
+    </script>
+    <script type="module" src="dist/main.js"></script>
+  </body>
+</html>

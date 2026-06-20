@@ -1,0 +1,11 @@
+{
+  "scripts": {
+    "build": "esbuild src/main.ts --bundle --format=esm --target=es2020 --outfile=dist/main.js"
+  },
+  "dependencies": {
+    "blit-tech": "file:../engine-blit-tech"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.0"
+  }
+}
